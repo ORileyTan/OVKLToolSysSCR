@@ -1,5 +1,5 @@
 --config
-execver = "00.00.03 +A" --version number
+execver = "01.00.00" --version number
 frameno = 0
 debugdelta = 0
 debugfps = 0
@@ -9,6 +9,12 @@ shouldcloseoninput = false
 optionsmode = false
 debugmode = false
 widescreensupport = false
+
+--default save data values
+savedataheader = "OV"
+savedataformat = 1
+savedata_defaulttime = 120
+savedata_widescreensupport = 1
 
 --Implimentation of table.find() from LUAU because it's usefull n' shit
 function tablefind(table,needle)
@@ -36,7 +42,7 @@ love.window.setTitle("OVKL ToolSys: " .. execver)
 love.window.setVSync(0)
 love.window.setDisplaySleepEnabled(true)
 if love.system.getOS() ~= "Windows" then
-success = love.window.showMessageBox("Unsuported operating system,", "This program is designed only for windows", "info", false )
+success = love.window.showMessageBox("Unsuported operating system.", "This program is designed only for windows", "info", false )
 love.event.quit()
 end
 love.mouse.setVisible(false)
@@ -46,57 +52,81 @@ print(v)
 end
 
 --Load config data used for the screensaver
-savedata = love.filesystem.read("targettime.txt")
+print("Initialise save data")
+if not love.filesystem.getInfo("config.bin") then
+	print("Cannot intialise data, generating")
+	local str = savedataheader .. love.data.pack("string","B",savedataformat) .. love.data.pack("string","B",savedata_defaulttime) .. love.data.pack("string","B",savedata_widescreensupport)
+	love.filesystem.write("config.bin",str)
+end
+print("Reading")
+datadump = love.filesystem.read("config.bin")
 
-if not savedata then
-print("Save data missing, generating")
-love.filesystem.write("targettime.txt","120")
+--debugging patch
+--datadump = savedataheader .. love.data.pack("string","B",savedataformat) .. love.data.pack("string","B",savedata_defaulttime)
 
-savedata = love.filesystem.read("targettime.txt")
+print(datadump)
+print("Verifying header")
+if string.sub(datadump,1,2) ~= savedataheader then
+love.event.quit(1)
 end
 
-savedata2 = love.filesystem.read("screenmode.txt")
+print("Getting saved time")
+local str = string.sub(datadump,4,4)
+targettime = love.data.unpack("B",str)
+str = nil
 
-if not savedata2 then
-print("Save data missing, generating")
-love.filesystem.write("screenmode.txt","1")
-
-savedata2 = love.filesystem.read("screenmode.txt")
-end
-
-if savedata2 == "2" then
+print("Reading screen mode")
+local str = string.sub(datadump,5,5)
+ramconf_widescreensupport = love.data.unpack("B",str)
+if ramconf_widescreensupport == 1 then
 widescreensupport = true
+else
+widescreensupport = false
+end
+str = nil
+
+if tablefind(args,"/dev") then --Enables some developer things
+debugmode = true
+end
+
+if widescreensupport == true then
+love.window.updateMode(1280,720,{resizable=true})
+screenreshW = 1280
+screenresh = 720
+else
+love.window.updateMode(800,600,{resizable=true})
+screenreshW = 800
+screenresh = 600
 end
 
 if tablefind(args,"/c") or tablefindwildcard(args,"/c:*") then --Configuration mode, called when you press the "configure" button from either the context menu or the control panel
 love.window.setMode(800,600,{borderless=true})
 optionsmode = true
+screenresh = 600
+screenreshW = 800
 end
-
 if tablefind(args,"/p") then --Love2D doesn't properly support the shit needed for a functioning preview screen within the control panel so, you'll get this instead
 if debugmode == false then
 love.event.quit()
-end
-if widescreensupport == true then
-love.window.setMode(1280,720,{borderless=true})
 else
-love.window.setMode(800,600,{borderless=true})
-end
 
+end
+love.window.updateMode(nil,nil,{borderless=false})
 end
 
 if tablefind(args,"/s") or tablefind(args,"/S") then --The regular fullscreen
-if widescreensupport == true then
-love.window.setMode(1280,720)
-else
-love.window.setMode(800,600)
-end
-
-love.window.setFullscreen(true, "exclusive")
+love.window.setFullscreen(true, "desktop")
 shouldcloseoninput = true
 end
 
-targettime = tonumber(savedata)
+
+
+--Android viewport size fix
+if love.system.getOS() == "Android" or love.system.getOS() == "iOS" then
+love.window.setMode(0,0)
+end
+
+
 starttime = os.time()
 
 --Render systemini
@@ -112,19 +142,18 @@ if optionsmode == false then
 
 --Progs asset
 
-
 --Very weird widescreen support implementation
 if widescreensupport == true then
 --Fonts
-renderfont = love.graphics.newFont("fonts/DINEngschrift-Regular.ttf",25)
-renderfontlarge = love.graphics.newFont("fonts/DINEngschrift-Regular.ttf",64)
+renderfont = love.graphics.newFont("fonts/DINEngschrift-Regular.ttf",25,"normal",2)
+renderfontlarge = love.graphics.newFont("fonts/DINEngschrift-Regular.ttf",64,"normal",2)
 
 --Layer0 assets
 table.insert(layer0,{0,0,1280,720,57,99,141}) --Blue BG
 table.insert(layer0,{0,0,1280,32,182,182,182}) --White bar
 table.insert(layer0,{25,330,1230,64,43,82,121}) --progressbar back
-table.insert(layer0,{30,335,1225,54,198,177,35}) --progressbar
-barmaxsize = 1230
+table.insert(layer0,{30,335,1220,54,198,177,35}) --progressbar
+barmaxsize = 1220
 
 --Layer1 assets
 table.insert(layer1,{"OVKL ToolSys 2.0",3,3,1,0,0,0,renderfont,255})
@@ -133,8 +162,8 @@ table.insert(layer1,{"ESTIMATED TIME REMAINING",380,440,1,198,177,35,renderfontl
 table.insert(layer1,{"999 SECONDS",525,500,1,198,177,35,renderfontlarge,255})
 else
 --Fonts
-renderfont = love.graphics.newFont("fonts/DINEngschrift-Regular.ttf",25)
-renderfontlarge = love.graphics.newFont("fonts/DINEngschrift-Regular.ttf",64)
+renderfont = love.graphics.newFont("fonts/DINEngschrift-Regular.ttf",25,"normal",2)
+renderfontlarge = love.graphics.newFont("fonts/DINEngschrift-Regular.ttf",64,"normal",2)
 
 --Layer0 assets
 table.insert(layer0,{0,0,800,600,57,99,141}) --Blue BG
@@ -154,6 +183,7 @@ end
 textfade = true
 bgfade = true
 
+
 else
 print("LOADING OPTIONS")
 
@@ -170,14 +200,25 @@ end
 
 function mainscreen() --main options screen
 print("loading mainscreen")
+
+--Handles HD or SD text
+local mainscreen_screenmodetxt = ""
+if ramconf_widescreensupport == 1 then
+mainscreen_screenmodetxt = "HD"
+else
+mainscreen_screenmodetxt = "SD"
+end
+
+
+
 table.insert(layer1,{"TARGET TIME",3,64,1,255,255,255,sysfont,255})
 table.insert(layer1,{"IN PROGRESS TEXT",3,80,1,255,255,255,sysfont,255})
 table.insert(layer1,{"SOUND",3,96,1,255,255,255,sysfont,255})
-table.insert(layer1,{"DISPLAY",3,112,1,255,255,255,sysfont,255})
+table.insert(layer1,{"DISPLAY MODE: " .. mainscreen_screenmodetxt,3,112,1,255,255,255,sysfont,255})
 table.insert(layer1,{"EXIT",3,144,1,255,255,255,sysfont,255})
 
 table.insert(layer1,{"UP & DOWN ARROW: MOVE CURSOR    ENTER SW: ENTER",3,176,1,255,255,255,sysfont,255})
-table.insert(layer1,{"OVKLTOOLSYSSCR " .. execver .. " CREATED BY @ORILEYTAN (YT) POWERED BY LOVE2D RECOMMENDED VERSION 11.5",3,192,1,255,255,255,sysfont,255})
+table.insert(layer1,{"OVKLTOOLSYSSCR " .. execver .. " CREATED BY @SENTIENTENOKI (TWITTER) POWERED BY LOVE2D RECOMMENDED VERSION 11.5",3,192,1,255,255,255,sysfont,255})
 table.insert(layer1,{"HTTPS://GITHUB.COM/ORILEYTAN/OVKLTOOLSYSSCR",3,208,1,255,255,255,sysfont,255})
 selectionmax = 5
 screenid = 1
@@ -247,24 +288,37 @@ ttscreen()
 end
 
 if selection == 4 then
-if savedata2 == "1" then
-love.filesystem.write("screenmode.txt","2")
+if ramconf_widescreensupport == 1 then
+ramconf_widescreensupport = 0
 else
-love.filesystem.write("screenmode.txt","1")
+ramconf_widescreensupport = 1
 end
+clearscreen()
+mainscreen()
 end
 
 if selection == 5 then --Exit out of options menu
+print("Writing")
+clearscreen()
+--Save the new configs
+local str = savedataheader .. love.data.pack("string","B",savedataformat) .. love.data.pack("string","B",targettime) .. love.data.pack("string","B",ramconf_widescreensupport)
+love.filesystem.write("config.bin",str)
 love.event.quit()
 end
+
 selection = 1 --Resets cursor
 return
 end
 
 
-if screenid == 2 then
-print(tonumber(textinput))
-love.filesystem.write("targettime.txt",tonumber(textinput) or 120) --Defaults to 120 if text is inputed instead of numbers
+if screenid == 2 then --Handles setting time remain
+local timetosav = tonumber(textinput) or 120
+
+if timetosav > 154 then --Limitation because time remains is saved as a 8 bit unsigned integer
+timetosav = 255
+end
+
+targettime = timetosav
 
 clearscreen()
 mainscreen()
@@ -309,7 +363,11 @@ end
 timeremain = targettime - (os.time() - starttime)
 if timeremain < 0 then
 layer1[2][1] = "COMPLETED"
+if widescreensupport == true then
+layer1[2][2] = 520
+else
 layer1[2][2] = 285
+end
 timeremain = 0
 end
 
@@ -329,6 +387,7 @@ if layer1[2][9] > 254 then
 textfade = true
 end
 end
+
 
 if bgfade == true then
 layer0[1][5] = layer0[1][5] - 0.1
@@ -372,6 +431,8 @@ end
 
 --Rendersystem
 function love.draw()
+graphicsscale = (love.graphics.getHeight() / screenresh) --For scalable UI
+graphicsscalew = (love.graphics.getWidth() / screenreshW) --For scalable UI
 
 --[[
 Layer0 (BG Layer)
@@ -386,7 +447,7 @@ print(v)
 end]]
 
 love.graphics.setColor(love.math.colorFromBytes(v[5],v[6],v[7]))
-love.graphics.rectangle("fill",v[1],v[2],v[3],v[4])
+love.graphics.rectangle("fill",v[1]*graphicsscalew,v[2]*graphicsscale,v[3]*graphicsscalew,v[4]*graphicsscale)
 end
 --[[
 Layer1 (text layer)
@@ -398,7 +459,7 @@ text,x,y,scale,r,g,b,font,transparency
 for i,v in pairs(layer1) do
 love.graphics.setFont(v[8])
 love.graphics.setColor(love.math.colorFromBytes(v[5],v[6],v[7],v[9]))
-love.graphics.print(v[1],v[2],v[3],0,v[4],v[4])
+love.graphics.print(v[1],v[2]*graphicsscalew,v[3]*graphicsscale,0,v[4]*graphicsscalew,v[4]*graphicsscale)
 end
 
 
@@ -408,6 +469,7 @@ love.graphics.setFont(sysfont)
 love.graphics.setColor(1,0,0)
 love.graphics.print("VER: " .. execver) --Version no
 love.graphics.print("FPS: " .. math.floor(debugfps) .. "/" .. framelimiterval .. " FRAME: " .. frameno .. " DELTA: " .. debugdelta,0,16) --FPS counter n shit
+love.graphics.print("Screen resolution: " .. love.graphics.getWidth() .. "x" .. love.graphics.getHeight() .. " Scale: " .. graphicsscale,0,32) --Shows current VRES
 end
 --framerate limiter
    local cur_time = love.timer.getTime()
